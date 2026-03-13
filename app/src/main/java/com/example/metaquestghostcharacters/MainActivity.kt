@@ -1,39 +1,21 @@
 package com.example.metaquestghostcharacters
 
+import android.content.Context
 import android.os.Bundle
-import android.util.Log
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.metaquestghostcharacters.ui.theme.MetaQuestGhostCharactersTheme
-
-private const val TAG = "QuestIMERepro"
-
-/**
- * Sanitize function matching the React Native reproduction.
- * Lowercases, replaces whitespace/hyphens/tildes with single hyphen,
- * strips leading hyphens, removes special characters.
- */
-private fun sanitize(text: String): String {
-    return text
-        .replace(Regex("[\\s\\-~]+"), "-")
-        .replace(Regex("^-+"), "")
-        .replace(Regex("""[\\'"!#$%&()*+,./:;<=>?@\[\]^`{|}~]"""), "")
-        .lowercase()
-}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,151 +33,64 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ReproScreen(modifier: Modifier = Modifier) {
+    var editTextRef by remember { mutableStateOf<EditText?>(null) }
+    var workaroundEnabled by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(24.dp),
-        verticalArrangement = Arrangement.Center
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text(
-            text = "Quest IME Ghost Character Repro",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(bottom = 24.dp)
+        Button(
+            onClick = {
+                val et = editTextRef ?: return@Button
+                et.text.replace(0, et.text.length, "hello world")
+                et.setSelection(et.text.length)
+
+                if (workaroundEnabled) {
+                    val imm = et.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                    imm.restartInput(et)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Replace content with \"hello world\"")
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Workaround (restartInput)", style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = workaroundEnabled, onCheckedChange = { workaroundEnabled = it })
+        }
+
+        AndroidView(
+            factory = { ctx ->
+                EditText(ctx).apply {
+                    hint = "Type here, then tap the button above"
+                    minLines = 4
+                    setTextColor(android.graphics.Color.BLACK)
+                    setHintTextColor(android.graphics.Color.GRAY)
+                    setBackgroundColor(android.graphics.Color.WHITE)
+                    setPadding(16, 16, 16, 16)
+                    editTextRef = this
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
         )
 
         Text(
-            text = "CASE 1: OutlinedTextField + sanitize",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        SanitizedMaterialTextField()
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "CASE 2: BasicTextField + sanitize",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        SanitizedBasicTextField()
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "CASE 3: OutlinedTextField (no sanitize, control)",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        PlainMaterialTextField()
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Text(
-            text = "Type \"Test channel\" in each field on Meta Quest.\n" +
-                    "Cases 1 & 2 sanitize input (lowercase, spaces→hyphens).\n" +
-                    "Case 3 is a control with no transformation.\n\n" +
-                    "Expected: only cases 1 & 2 show ghost characters.\n" +
-                    "Check Logcat for tag \"$TAG\".",
+            text = "Steps:\n" +
+                    "1. Type some text using the Quest virtual keyboard.\n" +
+                    "2. Tap the button — content becomes \"hello world\".\n" +
+                    "3. Type one more character.\n\n" +
+                    "Expected: appends to \"hello world\".\n" +
+                    "Bug: text reverts to pre-replace content.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 20.sp
+            lineHeight = 20.sp,
         )
     }
-}
-
-/**
- * Case 1: Material3 OutlinedTextField with controlled value + sanitization.
- * On Quest, the IME composing buffer is not cleared when onValueChange
- * sets a sanitized (different) string, causing ghost character accumulation.
- */
-@Composable
-fun SanitizedMaterialTextField() {
-    var value by remember { mutableStateOf("") }
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = { raw ->
-            Log.d(TAG, "Case1 raw=\"$raw\" (${raw.length}) current=\"$value\" (${value.length})")
-            val sanitized = sanitize(raw)
-            Log.d(TAG, "Case1 sanitized=\"$sanitized\" changed=${sanitized != raw}")
-            value = sanitized
-        },
-        modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("Type here (Material + sanitize)") },
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            autoCorrectEnabled = false
-        ),
-        visualTransformation = VisualTransformation.None,
-        singleLine = true
-    )
-}
-
-/**
- * Case 2: Foundation BasicTextField with controlled value + sanitization.
- * Same bug mechanism, different composable to verify it's not Material-specific.
- */
-@Composable
-fun SanitizedBasicTextField() {
-    var value by remember { mutableStateOf("") }
-
-    BasicTextField(
-        value = value,
-        onValueChange = { raw ->
-            Log.d(TAG, "Case2 raw=\"$raw\" (${raw.length}) current=\"$value\" (${value.length})")
-            val sanitized = sanitize(raw)
-            Log.d(TAG, "Case2 sanitized=\"$sanitized\" changed=${sanitized != raw}")
-            value = sanitized
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp),
-        textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            autoCorrectEnabled = false
-        ),
-        visualTransformation = VisualTransformation.None,
-        singleLine = true,
-        decorationBox = { innerTextField ->
-            OutlinedCard(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
-                    if (value.isEmpty()) {
-                        Text(
-                            "Type here (Basic + sanitize)",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        )
-                    }
-                    innerTextField()
-                }
-            }
-        }
-    )
-}
-
-/**
- * Case 3: Control — no sanitization. Text passes through unchanged.
- * Should NOT exhibit ghost characters because onValueChange returns the
- * same string the IME sent, so there's no composing buffer mismatch.
- */
-@Composable
-fun PlainMaterialTextField() {
-    var value by remember { mutableStateOf("") }
-
-    OutlinedTextField(
-        value = value,
-        onValueChange = { raw ->
-            Log.d(TAG, "Case3 raw=\"$raw\" (${raw.length}) current=\"$value\" (${value.length})")
-            value = raw
-        },
-        modifier = Modifier.fillMaxWidth(),
-        placeholder = { Text("Type here (no sanitize, control)") },
-        keyboardOptions = KeyboardOptions(
-            keyboardType = KeyboardType.Password,
-            autoCorrectEnabled = false
-        ),
-        visualTransformation = VisualTransformation.None,
-        singleLine = true
-    )
 }
